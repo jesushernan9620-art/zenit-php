@@ -1,20 +1,14 @@
--- ZENIT · Base de datos (MySQL / MariaDB, compatible con XAMPP)
--- Importar desde phpMyAdmin: pestaña "Importar" -> elegir este archivo -> Continuar.
--- En un hosting remoto: crea la base desde su panel, selecciónala en phpMyAdmin,
--- borra las dos líneas CREATE DATABASE / USE de abajo e importa el resto.
+-- ZENIT · Esquema inicial para una BASE VACÍA (MySQL / MariaDB)
+-- Este archivo no elimina tablas ni crea cuentas de demostración.
+-- NO se usa para actualizar una base existente: para eso están migrations/.
+-- En un hosting que ya crea la base, omite CREATE DATABASE y USE.
 
 CREATE DATABASE IF NOT EXISTS zenit CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE zenit;
 
 SET NAMES utf8mb4;
-SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS favoritos;
-DROP TABLE IF EXISTS frases;
-DROP TABLE IF EXISTS categorias;
-DROP TABLE IF EXISTS usuarios;
-SET FOREIGN_KEY_CHECKS = 1;
 
-CREATE TABLE usuarios (
+CREATE TABLE IF NOT EXISTS usuarios (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   nombre VARCHAR(60) NOT NULL,
   correo VARCHAR(120) NOT NULL,
@@ -25,7 +19,7 @@ CREATE TABLE usuarios (
   UNIQUE KEY uq_usuarios_correo (correo)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE categorias (
+CREATE TABLE IF NOT EXISTS categorias (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   clave VARCHAR(20) NOT NULL,
   nombre VARCHAR(40) NOT NULL,
@@ -33,7 +27,7 @@ CREATE TABLE categorias (
   UNIQUE KEY uq_categorias_clave (clave)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE frases (
+CREATE TABLE IF NOT EXISTS frases (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,
   categoria_id INT UNSIGNED NOT NULL,
   usuario_id INT UNSIGNED NULL,
@@ -54,7 +48,7 @@ CREATE TABLE frases (
   CONSTRAINT fk_frases_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE favoritos (
+CREATE TABLE IF NOT EXISTS favoritos (
   usuario_id INT UNSIGNED NOT NULL,
   frase_id INT UNSIGNED NOT NULL,
   creado TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -63,12 +57,24 @@ CREATE TABLE favoritos (
   CONSTRAINT fk_fav_frase FOREIGN KEY (frase_id) REFERENCES frases (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Usuarios de prueba (cámbiales la contraseña después):
---   admin@zenit.com    / Admin123!
---   usuario@zenit.com  / Usuario123!
-INSERT INTO usuarios (nombre, correo, clave, rol) VALUES
-  ('Administrador', 'admin@zenit.com', '$2y$10$jehH3Krjlx.o68IdjJqik.yDxWuI4Wp81tao4J67EpxVmnMjXRJUy', 'admin'),
-  ('Usuario de prueba', 'usuario@zenit.com', '$2y$10$LjFE.I7gdN80MaoIipeFhewX5Sn3Lg1mkZPjKn2y5qlydyAMBLlOO', 'usuario');
+CREATE TABLE IF NOT EXISTS intentos_login (
+  clave CHAR(64) NOT NULL,
+  intentos SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  ventana_inicio INT UNSIGNED NOT NULL,
+  bloqueado_hasta INT UNSIGNED NOT NULL DEFAULT 0,
+  actualizado TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (clave),
+  KEY idx_intentos_actualizado (actualizado)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
+
+CREATE TABLE IF NOT EXISTS sesiones (
+  id VARCHAR(128) NOT NULL,
+  datos MEDIUMBLOB NOT NULL,
+  expira INT UNSIGNED NOT NULL,
+  actualizado TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_sesiones_expira (expira)
+) ENGINE=InnoDB DEFAULT CHARSET=ascii COLLATE=ascii_bin;
 
 INSERT INTO categorias (id, clave, nombre) VALUES
   (1, 'amor', 'Amor'),

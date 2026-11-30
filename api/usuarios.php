@@ -53,9 +53,7 @@ try {
         $pdo->prepare('DELETE FROM usuarios WHERE id = :id')->execute([':id' => $id]);
         $pdo->commit();
         foreach ($archivos as $ruta) {
-            if (preg_match('#^uploads/[a-f0-9]{24}\.(jpg|png|webp|pdf)$#', $ruta)) {
-                @unlink(__DIR__ . '/../' . $ruta);
-            }
+            borrar_upload(is_string($ruta) ? $ruta : null);
         }
         json_respuesta(['ok' => true, 'mensaje' => 'Usuario eliminado.']);
     }

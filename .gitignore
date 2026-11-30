@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+
+uploads/*
+!uploads/.htaccess
+!uploads/index.html
+
+*.log
+.phpunit.result.cache
+.test-runtime/

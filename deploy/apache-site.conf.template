@@ -1,0 +1,27 @@
+Listen __PORT__
+
+<VirtualHost *:__PORT__>
+    ServerName _default_
+    DocumentRoot /var/www/html
+
+    <Directory /var/www/html>
+        Options -Indexes +FollowSymLinks
+        AllowOverride FileInfo Limit Options
+        Require all granted
+    </Directory>
+
+    <DirectoryMatch "^/var/www/html/(config|database|deploy|includes|scripts|tests)(/|$)">
+        Require all denied
+    </DirectoryMatch>
+
+    <FilesMatch "(^\.|\.sql$|\.log$|^(Dockerfile|render\.yaml)$)">
+        Require all denied
+    </FilesMatch>
+
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+
+    ErrorLog ${APACHE_LOG_DIR}/error.log
+    CustomLog ${APACHE_LOG_DIR}/access.log combined
+</VirtualHost>

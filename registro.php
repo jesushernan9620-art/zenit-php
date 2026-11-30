@@ -60,12 +60,12 @@ if (esta_logueado()) {
           </div>
           <div class="fila-formulario">
             <label class="etiqueta-campo" for="clave">Contraseña (mínimo 8, con letras y números)</label>
-            <input class="form-control campo" id="clave" name="clave" type="password" minlength="8" required autocomplete="new-password" aria-describedby="error-clave">
+            <input class="form-control campo" id="clave" name="clave" type="password" minlength="8" maxlength="128" required autocomplete="new-password" aria-describedby="error-clave">
             <small class="error" id="error-clave" aria-live="polite" aria-atomic="true"></small>
           </div>
           <div class="fila-formulario">
             <label class="etiqueta-campo" for="confirmar">Confirmar contraseña</label>
-            <input class="form-control campo" id="confirmar" name="confirmar" type="password" required autocomplete="new-password" aria-describedby="error-confirmar">
+            <input class="form-control campo" id="confirmar" name="confirmar" type="password" maxlength="128" required autocomplete="new-password" aria-describedby="error-confirmar">
             <small class="error" id="error-confirmar" aria-live="polite" aria-atomic="true"></small>
           </div>
             <button class="btn boton-primario" type="submit">Crear cuenta <img class="icono" src="assets/icons/arrow-right.svg" alt="" aria-hidden="true"></button>

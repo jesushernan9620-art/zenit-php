@@ -6,6 +6,11 @@
 require_once __DIR__ . '/../includes/sesion.php';
 ini_set('display_errors', '0');
 
+const MAX_INTENTOS_LOGIN = 5;
+const VENTANA_LOGIN = 900;
+const BLOQUEO_LOGIN = 900;
+const HASH_FALSO = '$2y$12$puaRkmASVMeYGiNU367RwuSb2r9ys7gQ1gYes/p4BqLfiV.KcbY7.';
+
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     json_error('Método no permitido.', 405);
 }
@@ -22,8 +27,79 @@ function iniciar_sesion_usuario(array $u): void
         'rol'    => $u['rol'],
     ];
     $_SESSION['ultima_actividad'] = time();
-    $_SESSION['intentos'] = 0;
+    $_SESSION['id_regenerado'] = time();
     unset($_SESSION['csrf']);
+}
+
+function ip_cliente(): string
+{
+    $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? 'desconocida');
+    if (variable_entorno('TRUST_PROXY', '0') === '1') {
+        $reenviada = explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''))[0] ?? '';
+        $reenviada = trim($reenviada);
+        if (filter_var($reenviada, FILTER_VALIDATE_IP)) {
+            $ip = $reenviada;
+        }
+    }
+    return substr($ip, 0, 45);
+}
+
+function clave_intento(string $correo): string
+{
+    return hash('sha256', ip_cliente() . "\0" . $correo);
+}
+
+function segundos_bloqueo(string $clave): int
+{
+    $st = db()->prepare('SELECT bloqueado_hasta FROM intentos_login WHERE clave = :clave');
+    $st->execute([':clave' => $clave]);
+    return max(0, (int) $st->fetchColumn() - time());
+}
+
+function registrar_fallo_login(string $clave, bool $reintentar = true): void
+{
+    $pdo = db();
+    $ahora = time();
+    $pdo->beginTransaction();
+    try {
+        $st = $pdo->prepare('SELECT intentos, ventana_inicio, bloqueado_hasta FROM intentos_login WHERE clave = :clave FOR UPDATE');
+        $st->execute([':clave' => $clave]);
+        $fila = $st->fetch();
+        if (!$fila) {
+            $pdo->prepare('INSERT INTO intentos_login (clave, intentos, ventana_inicio, bloqueado_hasta) VALUES (:clave, 1, :ahora, 0)')
+                ->execute([':clave' => $clave, ':ahora' => $ahora]);
+        } else {
+            $inicio = (int) $fila['ventana_inicio'];
+            $intentos = ($ahora - $inicio) > VENTANA_LOGIN ? 1 : (int) $fila['intentos'] + 1;
+            if (($ahora - $inicio) > VENTANA_LOGIN) {
+                $inicio = $ahora;
+            }
+            $bloqueado = max((int) $fila['bloqueado_hasta'], 0);
+            if ($intentos >= MAX_INTENTOS_LOGIN) {
+                $bloqueado = $ahora + BLOQUEO_LOGIN;
+                $intentos = 0;
+                $inicio = $ahora;
+            }
+            $pdo->prepare('UPDATE intentos_login SET intentos = :intentos, ventana_inicio = :inicio, bloqueado_hasta = :bloqueado WHERE clave = :clave')
+                ->execute([':intentos' => $intentos, ':inicio' => $inicio, ':bloqueado' => $bloqueado, ':clave' => $clave]);
+        }
+        $pdo->commit();
+    } catch (Throwable $ex) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        if ($reintentar && $ex instanceof PDOException && $ex->getCode() === '23000') {
+            registrar_fallo_login($clave, false);
+            return;
+        }
+        throw $ex;
+    }
+}
+
+function limpiar_fallos_login(string $clave): void
+{
+    $st = db()->prepare('DELETE FROM intentos_login WHERE clave = :clave');
+    $st->execute([':clave' => $clave]);
 }
 
 function destino_seguro(): string
@@ -38,23 +114,30 @@ try {
     if ($accion === 'login') {
         $correo = strtolower(trim((string) ($_POST['correo'] ?? '')));
         $clave  = (string) ($_POST['clave'] ?? '');
-        if (!filter_var($correo, FILTER_VALIDATE_EMAIL) || $clave === '') {
+        if (!filter_var($correo, FILTER_VALIDATE_EMAIL) || $clave === '' || strlen($clave) > 128) {
             json_error('Escribe un correo y una contraseña válidos.');
         }
-        $bloqueo = $_SESSION['bloqueo_hasta'] ?? 0;
-        if ($bloqueo > time()) {
-            json_error('Demasiados intentos. Espera ' . ($bloqueo - time()) . ' segundos.', 429);
+        $claveIntento = clave_intento($correo);
+        $restante = segundos_bloqueo($claveIntento);
+        if ($restante > 0) {
+            header('Retry-After: ' . $restante);
+            json_error('Demasiados intentos. Inténtalo de nuevo más tarde.', 429);
         }
         $st = db()->prepare('SELECT id, nombre, correo, clave, rol FROM usuarios WHERE correo = :correo LIMIT 1');
         $st->execute([':correo' => $correo]);
         $u = $st->fetch();
-        if (!$u || !password_verify($clave, $u['clave'])) {
-            $_SESSION['intentos'] = ($_SESSION['intentos'] ?? 0) + 1;
-            if ($_SESSION['intentos'] >= 5) {
-                $_SESSION['bloqueo_hasta'] = time() + 60;
-                $_SESSION['intentos'] = 0;
-            }
+        $hash = $u ? (string) $u['clave'] : HASH_FALSO;
+        $valida = password_verify($clave, $hash);
+        $cuentaDemo = in_array($correo, ['admin@zenit.com', 'usuario@zenit.com'], true);
+        if (!$u || !$valida || (es_produccion() && $cuentaDemo)) {
+            registrar_fallo_login($claveIntento);
             json_error('Correo o contraseña incorrectos.', 401);
+        }
+        limpiar_fallos_login($claveIntento);
+        if (password_needs_rehash($hash, PASSWORD_DEFAULT)) {
+            $nuevoHash = password_hash($clave, PASSWORD_DEFAULT);
+            db()->prepare('UPDATE usuarios SET clave = :clave WHERE id = :id')
+                ->execute([':clave' => $nuevoHash, ':id' => $u['id']]);
         }
         iniciar_sesion_usuario($u);
         json_respuesta(['ok' => true, 'destino' => destino_seguro()]);
@@ -72,7 +155,7 @@ try {
         if (!filter_var($correo, FILTER_VALIDATE_EMAIL) || mb_strlen($correo) > 120) {
             $errores['correo'] = 'Escribe un correo válido.';
         }
-        if (strlen($clave) < 8 || !preg_match('/[A-Za-z]/', $clave) || !preg_match('/\d/', $clave)) {
+        if (strlen($clave) < 8 || strlen($clave) > 128 || !preg_match('/[A-Za-z]/', $clave) || !preg_match('/\d/', $clave)) {
             $errores['clave'] = 'La contraseña debe tener al menos 8 caracteres, con letras y números.';
         }
         if ($clave !== $confirma) {
@@ -81,18 +164,24 @@ try {
         if ($errores) {
             json_respuesta(['ok' => false, 'mensaje' => 'Revisa los campos marcados.', 'errores' => $errores], 422);
         }
-        $st = db()->prepare('SELECT id FROM usuarios WHERE correo = :correo LIMIT 1');
-        $st->execute([':correo' => $correo]);
-        if ($st->fetch()) {
-            json_respuesta(['ok' => false, 'mensaje' => 'Ese correo ya está registrado.', 'errores' => ['correo' => 'Ese correo ya está registrado.']], 409);
-        }
         // El rol nunca viene del formulario: todo registro público es "usuario".
-        $st = db()->prepare('INSERT INTO usuarios (nombre, correo, clave, rol) VALUES (:nombre, :correo, :clave, \'usuario\')');
-        $st->execute([
-            ':nombre' => $nombre,
-            ':correo' => $correo,
-            ':clave'  => password_hash($clave, PASSWORD_DEFAULT),
-        ]);
+        try {
+            $st = db()->prepare('INSERT INTO usuarios (nombre, correo, clave, rol) VALUES (:nombre, :correo, :clave, \'usuario\')');
+            $st->execute([
+                ':nombre' => $nombre,
+                ':correo' => $correo,
+                ':clave'  => password_hash($clave, PASSWORD_DEFAULT),
+            ]);
+        } catch (PDOException $ex) {
+            if ($ex->getCode() === '23000') {
+                json_respuesta([
+                    'ok' => false,
+                    'mensaje' => 'No fue posible crear la cuenta con esos datos.',
+                    'errores' => ['correo' => 'Revisa el correo o inicia sesión si ya tienes una cuenta.'],
+                ], 422);
+            }
+            throw $ex;
+        }
         iniciar_sesion_usuario([
             'id' => db()->lastInsertId(), 'nombre' => $nombre, 'correo' => $correo, 'rol' => 'usuario',
         ]);

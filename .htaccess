@@ -1,0 +1,10 @@
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(?:config|database|deploy|includes|scripts|tests)(?:/|$) - [F,L,NC]
+</IfModule>
+
+<FilesMatch "(^\.|\.sql$|\.log$|^(Dockerfile|render\.yaml)$)">
+    Require all denied
+</FilesMatch>

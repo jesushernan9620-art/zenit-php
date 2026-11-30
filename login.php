@@ -56,7 +56,7 @@ if (esta_logueado()) {
           </div>
           <div class="fila-formulario">
             <label class="etiqueta-campo" for="clave">Contraseña</label>
-            <input class="form-control campo" id="clave" name="clave" type="password" required autocomplete="current-password" aria-describedby="error-clave">
+            <input class="form-control campo" id="clave" name="clave" type="password" maxlength="128" required autocomplete="current-password" aria-describedby="error-clave">
             <small class="error" id="error-clave" aria-live="polite" aria-atomic="true"></small>
           </div>
             <button class="btn boton-primario" type="submit">Entrar <img class="icono" src="assets/icons/arrow-right.svg" alt="" aria-hidden="true"></button>

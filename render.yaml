@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: zenit-php
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health.php
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        sync: false
+      - key: DB_NAME
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: SESSION_DRIVER
+        value: database
+      - key: SESSION_IDLE_TIMEOUT
+        value: "1800"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: UPLOADS_DIR
+        value: /var/data/uploads
+    disk:
+      name: zenit-uploads
+      mountPath: /var/data
+      sizeGB: 1
