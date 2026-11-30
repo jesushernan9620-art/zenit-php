@@ -6,7 +6,7 @@ Listen __PORT__
 
     <Directory /var/www/html>
         Options -Indexes +FollowSymLinks
-        AllowOverride FileInfo Limit Options
+        AllowOverride FileInfo Limit Options AuthConfig
         Require all granted
     </Directory>
 
