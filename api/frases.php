@@ -25,7 +25,8 @@ function leer_frase(): array
     $texto     = trim((string) ($_POST['texto'] ?? ''));
     $tema      = trim((string) ($_POST['tema'] ?? ''));
     $autor     = trim((string) ($_POST['autor'] ?? ''));
-    $reflexion = limpiar_html((string) ($_POST['reflexion'] ?? ''));
+    $reflexionOriginal = (string) ($_POST['reflexion'] ?? '');
+    $reflexion = limpiar_html($reflexionOriginal);
     $errores   = [];
 
     $st = db()->prepare('SELECT id FROM categorias WHERE id = :id OR clave = :clave LIMIT 1');
@@ -43,7 +44,7 @@ function leer_frase(): array
     if (mb_strlen($tema) > 80) {
         $errores['tema'] = 'El tema no puede pasar de 80 caracteres.';
     }
-    if (strlen($reflexion) > 6000) {
+    if (strlen($reflexionOriginal) > 20000 || mb_strlen($reflexion) > 6000) {
         $errores['reflexion'] = 'La reflexión es demasiado larga.';
     }
     if ($errores) {
@@ -61,41 +62,61 @@ function leer_frase(): array
 /** Valida y guarda la imagen/PDF subido. Devuelve [ruta, tipo] o null si no hubo archivo. */
 function procesar_archivo(): ?array
 {
-    if (empty($_FILES['archivo']) || $_FILES['archivo']['error'] === UPLOAD_ERR_NO_FILE) {
+    if (empty($_FILES['archivo']) || !is_array($_FILES['archivo']) || ($_FILES['archivo']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
         return null;
     }
     $f = $_FILES['archivo'];
-    if ($f['error'] === UPLOAD_ERR_INI_SIZE || $f['error'] === UPLOAD_ERR_FORM_SIZE || $f['size'] > MAX_ARCHIVO) {
+    $tamano = (int) ($f['size'] ?? 0);
+    if ($f['error'] === UPLOAD_ERR_INI_SIZE || $f['error'] === UPLOAD_ERR_FORM_SIZE || $tamano > MAX_ARCHIVO) {
         json_error('El archivo es demasiado grande (máximo 2 MB).', 422);
     }
-    if ($f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) {
+    if ($f['error'] !== UPLOAD_ERR_OK || $tamano < 1 || !is_uploaded_file((string) $f['tmp_name'])) {
         json_error('No se pudo subir el archivo. Inténtalo de nuevo.', 422);
     }
     // Se revisa el contenido real del archivo, no solo la extensión.
-    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
-    if (!array_key_exists($mime, TIPOS_PERMITIDOS)) {
+    $temporal = (string) $f['tmp_name'];
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($temporal);
+    if (!is_string($mime) || !array_key_exists($mime, TIPOS_PERMITIDOS)) {
         json_error('Formato no permitido. Sube una imagen JPG, PNG, WEBP o un PDF.', 422);
     }
-    if ($mime !== 'application/pdf' && @getimagesize($f['tmp_name']) === false) {
-        json_error('La imagen no es válida.', 422);
+    if ($mime === 'application/pdf') {
+        $contenido = file_get_contents($temporal);
+        if ($contenido === false
+            || !str_starts_with($contenido, '%PDF-')
+            || !str_contains(substr($contenido, -2048), '%%EOF')
+            || preg_match('#/(JavaScript|JS|Launch|EmbeddedFile|OpenAction|AA)\b#i', $contenido)) {
+            json_error('El PDF no es válido o contiene funciones activas no permitidas.', 422);
+        }
+    } else {
+        $tiposImagen = [
+            'image/jpeg' => IMAGETYPE_JPEG,
+            'image/png' => IMAGETYPE_PNG,
+            'image/webp' => IMAGETYPE_WEBP,
+        ];
+        if (@exif_imagetype($temporal) !== $tiposImagen[$mime] || @getimagesize($temporal) === false) {
+            json_error('La imagen no es válida.', 422);
+        }
     }
     [$ext, $tipo] = TIPOS_PERMITIDOS[$mime];
-    $carpeta = __DIR__ . '/../uploads';
-    if (!is_dir($carpeta)) {
-        mkdir($carpeta, 0755, true);
+    $carpeta = directorio_uploads();
+    if (!is_dir($carpeta) && !mkdir($carpeta, 0750, true) && !is_dir($carpeta)) {
+        json_error('El almacenamiento de archivos no está disponible.', 500);
     }
-    $nombre = bin2hex(random_bytes(12)) . '.' . $ext;
-    if (!move_uploaded_file($f['tmp_name'], $carpeta . '/' . $nombre)) {
+    if (!is_writable($carpeta)) {
+        json_error('El almacenamiento de archivos no está disponible.', 500);
+    }
+    $nombre = bin2hex(random_bytes(16)) . '.' . $ext;
+    $destino = $carpeta . DIRECTORY_SEPARATOR . $nombre;
+    if (!move_uploaded_file($temporal, $destino)) {
         json_error('No se pudo guardar el archivo en el servidor.', 500);
     }
+    @chmod($destino, 0640);
     return ['ruta' => 'uploads/' . $nombre, 'tipo' => $tipo];
 }
 
 function borrar_archivo(?string $ruta): void
 {
-    if ($ruta && preg_match('#^uploads/[a-f0-9]{24}\.(jpg|png|webp|pdf)$#', $ruta)) {
-        @unlink(__DIR__ . '/../' . $ruta);
-    }
+    borrar_upload($ruta);
 }
 
 function obtener_frase(int $id): array
@@ -133,7 +154,16 @@ try {
             $st = db()->prepare($sql . ' WHERE f.usuario_id = :uid ORDER BY f.id DESC');
             $st->execute([':uid' => $usuario['id']]);
         }
-        json_respuesta(['ok' => true, 'admin' => $usuario['rol'] === 'admin', 'frases' => $st->fetchAll()]);
+        $frases = $st->fetchAll();
+        foreach ($frases as &$frase) {
+            $frase['reflexion'] = limpiar_html((string) ($frase['reflexion'] ?? ''));
+            if (ruta_fisica_upload(is_string($frase['archivo']) ? $frase['archivo'] : null) === null) {
+                $frase['archivo'] = null;
+                $frase['archivo_tipo'] = null;
+            }
+        }
+        unset($frase);
+        json_respuesta(['ok' => true, 'admin' => $usuario['rol'] === 'admin', 'frases' => $frases]);
     }
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {

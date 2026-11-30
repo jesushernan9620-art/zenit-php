@@ -25,15 +25,18 @@ try {
     $st = db()->prepare($sql);
     $st->execute([':uid' => $uid]);
     foreach ($st->fetchAll() as $f) {
+        $archivoSeguro = ruta_fisica_upload(is_string($f['archivo']) ? $f['archivo'] : null) !== null
+            ? $f['archivo']
+            : '';
         $frases[] = [
             'id'          => (string) $f['id'],
             'categoria'   => $f['categoria'],
             'tema'        => $f['tema'],
             'texto'       => $f['texto'],
             'autor'       => $f['autor'],
-            'reflexion'   => $f['reflexion'] ?? '',
-            'archivo'     => $f['archivo'] ?? '',
-            'archivoTipo' => $f['archivo_tipo'] ?? '',
+            'reflexion'   => limpiar_html((string) ($f['reflexion'] ?? '')),
+            'archivo'     => $archivoSeguro,
+            'archivoTipo' => $archivoSeguro !== '' ? ($f['archivo_tipo'] ?? '') : '',
             'pendiente'   => $f['estado'] === 'pendiente',
         ];
     }

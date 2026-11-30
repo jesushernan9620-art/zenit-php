@@ -1,0 +1,7 @@
+.git
+.qodo
+.env
+.env.*
+database/dev_reset.sql
+tests
+README.md

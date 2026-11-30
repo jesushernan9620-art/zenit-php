@@ -1,12 +1,12 @@
 <?php
-// Cierre de sesión seguro: vacía la sesión, borra la cookie y la destruye.
+declare(strict_types=1);
+
 require_once __DIR__ . '/includes/sesion.php';
 
-$_SESSION = [];
-if (ini_get('session.use_cookies')) {
-    $p = session_get_cookie_params();
-    setcookie(session_name(), '', time() - 42000, $p['path'], $p['domain'], $p['secure'], $p['httponly']);
+// GET nunca cambia estado; evita que otra página cierre la sesión de la persona.
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    validar_csrf();
+    destruir_sesion(false);
 }
-session_destroy();
 header('Location: index.php');
 exit;

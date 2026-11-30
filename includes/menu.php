@@ -21,7 +21,12 @@ $aria = function (string $n) use ($p): string {
 <?php if (es_admin()): ?>
           <li class="nav-item"><a class="nav-link enlace-menu<?= $clase('usuarios') ?>"<?= $aria('usuarios') ?> href="usuarios.php">Usuarios</a></li>
 <?php endif; ?>
-          <li class="nav-item"><a class="nav-link enlace-menu" href="logout.php">Salir</a></li>
+          <li class="nav-item">
+            <form method="post" action="logout.php" class="d-inline">
+              <input type="hidden" name="csrf" value="<?= e(token_csrf()) ?>">
+              <button type="submit" class="nav-link enlace-menu border-0 bg-transparent">Salir</button>
+            </form>
+          </li>
 <?php else: ?>
           <li class="nav-item"><a class="nav-link enlace-menu<?= $clase('login') ?>"<?= $aria('login') ?> href="login.php">Ingresar</a></li>
 <?php endif; ?>
