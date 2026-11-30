@@ -1,0 +1,5 @@
+# Aquí solo se guardan imágenes y PDFs; jamás se debe ejecutar código.
+Options -Indexes
+<FilesMatch "\.(php|phtml|php3|php4|php5|php7|phar|pl|py|cgi)$">
+    Require all denied
+</FilesMatch>
